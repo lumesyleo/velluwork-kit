@@ -1,0 +1,11 @@
+{
+  "host": "127.0.0.1",
+  "port": 8093,
+  "open_browser": true,
+  "max_upload_mb": 512,
+  "pkg_timeout": 60,
+  "pkg_retries": 5,
+  "chunk_mb": 4,
+  "out_dir": "",
+  "npm_registry": "https://registry.npmjs.org"
+}

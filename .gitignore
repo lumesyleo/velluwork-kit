@@ -1,0 +1,30 @@
+# 运行产物（都不该进版本库）
+# 配置分两份：本机这份 /app_settings.json 是用户自己的路径和选择；
+# 出厂值在 templates/app_settings.example.json，那份入库、可以当文档读。
+/app_settings.json
+/studio.json
+/.state/
+/.cache/
+/logs/
+/output/
+/input/
+/models/
+
+# 示例目录反过来：配置（app_settings.json）是示例的一部分，要入库；只忽略产物
+/examples/*/logs/
+/examples/*/output/
+/examples/*/.state/
+/examples/*/.cache/
+
+/test/*
+
+# Python
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+
+# 系统
+.DS_Store
+Thumbs.db

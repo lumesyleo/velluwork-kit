@@ -1,0 +1,13 @@
+{
+  "name": "velluwork-kit",
+  "version": "0.6.0",
+  "description": "给命令行工具套一个本地工作台：协议 + 通用前端 + 零依赖宿主",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "engines": { "node": ">=18.17" },
+  "files": ["src", "../web"],
+  "license": "MIT"
+}
