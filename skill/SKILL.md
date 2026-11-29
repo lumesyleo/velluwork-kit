@@ -26,7 +26,6 @@ results / notice / html / console`）覆盖了本地工具的全部结构。零�
 | 常见需求的成品代码 | `<repo>/docs/agent/配方.md`（23 条，含跨面板按钮、统计格、拉起本地服务、调本地模型、双击启动、折叠侧栏、命令行封装） |
 | 端点与面板字段 | `<repo>/docs/协议.md` |
 | 为什么这么设计 | `<repo>/docs/设计说明.md` |
-| 一次真实的 NiceGUI 迁移 | `<repo>/docs/案例-Pic-AI-Workflow.md` |
 | 完整可跑的例子 | `<repo>/examples/python-hash/app.py`、`<repo>/examples/node-hash/app.js` |
 | 把一条命令包成工作台 | `<repo>/templates/wrap-cli/app.py`（ffmpeg 抽音轨，改三处就能用） |
 | 给用户双击的启动脚本 | `<repo>/templates/start.bat`、`<repo>/templates/start.sh` |

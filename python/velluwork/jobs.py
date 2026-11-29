@@ -285,7 +285,7 @@ class Jobs:
         job.cancel.set()
         if hard:
             job.hard.set()
-            # 宿主注册的强停回调先跑：它比注入异常更懂自己（Dettato 要顺手卸载半途的模型，
+            # 宿主注册的强停回调先跑：它比注入异常更懂自己（宿主可能要顺手卸载半途的模型，
             # 否则下次显存里躺着半个状态）。注册在 Studio.job(hard=...) 上。
             spec = self.studio._jobs.get(job.kind) or {}
             hook = spec.get("hard")

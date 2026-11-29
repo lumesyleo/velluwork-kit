@@ -94,7 +94,7 @@ class Studio:
         merged = dict(DEFAULT_SETTINGS)
         merged.update(settings or {})
         # settings_file 单独可配：宿主自己也可能有一个 app_settings.json（项目原有配置），
-        # 两边写同一个文件会互相把对方的字段洗掉。Dettato 就是这样撞上的。
+        # 两边写同一个文件会互相把对方的字段洗掉。
         # settings_template 指向仓库里的 *.example.json：首次运行按它生成 settings_file，
         # 前者入库、后者被 .gitignore 忽略，机器路径就不会混进版本库。
         self.settings = Settings(self, merged, bounds={**BOUNDS, **(bounds or {})},
