@@ -31,24 +31,39 @@ st = kit.Studio(
     icon="bi-fingerprint",
     version=kit.__version__,
     settings={"port": 8091},
+    # 导航：左侧那一列入口，右侧是当前入口的内容。
+    # 「运行设置」平时不动，单独一页，不跟每天都要看的流程挤在一起。
+    pages=[
+        {"id": "work", "label": "工作台", "icon": "bi-speedometer2", "group": "工作"},
+        {"id": "settings", "label": "运行设置", "icon": "bi-sliders", "group": "配置"},
+    ],
+)
+
+# 作业控制条：开始 / 停止 / 强制停止。开始要跨面板取值，所以写 from。
+st.jobbar(
+    start={"id": "hash", "label": "开始计算", "icon": "bi-play-fill", "from": ["input"]},
+    page="work",
+    hint="任务在服务端跑：刷新页面、关标签页都不影响，重新打开还能接上进度。",
 )
 
 # ---------------------------------------------------------------- 环境自检
-checks = st.checks(title="环境自检")
+checks = st.checks(title="环境自检", col="main", page="work")
 checks.add("python", "Python 解释器", envcheck.check_python)
 checks.add("output", "输出目录可写", lambda: envcheck.check_writable(st.paths.output))
 checks.add("disk", "磁盘空间", lambda: envcheck.check_disk(st.paths.root, 2))
 # 一个「缺了也能用、但提示你补」的例子：带修复按钮，点了只打印安装方法
 checks.add("ffmpeg", "FFmpeg", lambda: envcheck.check_command("ffmpeg", hint="可选，本工具不需要"),
            action="hint:ffmpeg", action_label="安装方法")
-
 st.action("hint:ffmpeg", lambda p: st.view.log_line(
     "Windows: winget install Gyan.FFmpeg ｜ macOS: brew install ffmpeg ｜ Linux: apt install ffmpeg") or
     {"toast": {"text": "安装方法已打印到日志", "tone": "ok"}})
 
 # ---------------------------------------------------------------- 设置（镜像）
 settings = st.form(
-    "settings", "运行设置", col="left", hint="设置项只影响本程序拉起的下载与安装，不改系统环境。",
+    "settings", "运行设置", col="main", page="settings",
+    hint="设置项只影响本程序拉起的下载与安装，不改系统环境。",
+    # save=True：表单底部自带一颗「保存设置」，只存这一块。
+    save=True,
     fields=[
         st.mirrors.field("pypi", "pkg_source", "Python 包源"),
         {
@@ -61,26 +76,26 @@ settings = st.form(
             "value": str(st.paths.output),
         },
     ],
-    submit={"id": "save", "label": "保存设置", "kind": "act", "icon": "bi-check2", "style": "outline"},
 )
 st.settings.ensure("chunk_mb", 4)
 st.settings.ensure("out_dir", str(st.paths.output))
 
-st.action("save", lambda p: (
-    st.settings.absorb(p),
-    st.settings.save(),
-    {"toast": {"text": "设置已保存", "tone": "ok"}},
-)[-1])
+# 存完要把镜像开关写回环境变量（地址换了要立刻生效）
+@st.on_save
+def _after_save(changed: list[str], scope: str):
+    st.apply_env()
+    return None
 
 # ---------------------------------------------------------------- 输入
 intro = st.notice("intro", "三步", "填一个目录（或把文件拖进来）→ 开始 → 下载清单。"
                   "任务跑在服务端，关掉页面不会中断，重开还会接上进度。",
-                  tone="accent", icon="bi-lightbulb",
+                  tone="accent", icon="bi-lightbulb", page="work",
                   actions=[{"id": "open_path", "label": "打开工作目录",
                             "icon": "bi-folder2-open", "style": "ghost"}])
 
+# 开始 / 停止 / 强制停止都在首页的作业控制条上，这里只管填参数
 st.form(
-    "input", "输入", col="main",
+    "input", "输入", col="main", page="work",
     fields=[
         {"type": "text", "key": "path", "label": "目录或单个文件", "pick": "folder",
          "value": str(st.paths.input), "placeholder": "例如 D:/素材"},
@@ -89,17 +104,10 @@ st.form(
         {"type": "file", "key": "upload", "target": "path", "label": "或者直接传一个文件",
          "accept_label": "任意文件", "hint": "上传后路径会自动填到上面。"},
     ],
-    submit={"id": "hash", "label": "开始计算", "kind": "job", "icon": "bi-play-fill"},
-    buttons=[
-        {"id": "cancel", "control": "cancel", "label": "取消", "icon": "bi-stop-fill",
-         "style": "danger", "tooltip": "当前文件算完就停，已完成的清单会保留"},
-        {"id": "stop", "control": "hard", "label": "强制停止", "icon": "bi-lightning-charge-fill",
-         "style": "warn", "tooltip": "立刻中断，丢弃当前文件已算的部分"},
-    ],
 )
 
-st.progress("progress", overall_label="总进度", current_label="当前文件")
-results = st.results("results", title="清单")
+st.progress("progress", page="work", overall_label="总进度", current_label="当前文件")
+results = st.results("results", title="清单", page="work")
 
 # ---------------------------------------------------------------- 任务
 

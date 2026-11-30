@@ -143,9 +143,11 @@ export class Jobs {
 
   sync(job) {
     if (!job) { this.studio.view.setJob({}); return; }
+    // started / finished 一起带上：前端要显示「已用多久」
     this.studio.view.setJob({
       id: job.id, kind: job.kind, title: job.title,
       running: job.status === "running", status: job.status,
+      started: job.started, finished: job.finished,
     });
   }
 

@@ -10,7 +10,7 @@ import { Packages } from "./pkg.js";
 import { Paths } from "./paths.js";
 import { Procs } from "./proc.js";
 import { View } from "./view.js";
-import { fmtTime, openPath } from "./files.js";
+import { browse, fmtTime, makeDir, openPath, removeDir } from "./files.js";
 import { Checks } from "./envcheck.js";
 import {
   HtmlPanel, NoticePanel, FormPanel, ListPanel, ProgressPanel, ResultsPanel,
@@ -35,10 +35,25 @@ const BOUNDS = {
   pkg_retries: [1, 50],
 };
 
+// 保存设置的动作 id（同 Python 侧）：每页那颗和顶栏那颗都走它
+export const SAVE_ACTION = "settings:save";
+
+// 保存按钮的 spec。save:true 是给前端看的标记：存完它会把「未保存」标记清掉。
+// action 默认走框架的 settings:save；宿主的设置存在自己的文件里时可以指到自定义动作。
+export function saveButton(scope = "page", label = "保存设置", action = null) {
+  return {
+    id: action || SAVE_ACTION, label, icon: "bi-check2", style: "outline sm",
+    save: true, scope, params: { scope },
+  };
+}
+
 export class Studio {
   constructor(opts = {}) {
     this.verbose = !!opts.verbose;
     this.paths = new Paths(opts.root);
+    // 顶栏和每页保存共用的动作 id。宿主的设置若存在自己的文件里，
+    // 传进来指到自己的保存动作；默认还是框架的 settings:save。
+    this.saveAction = opts.saveAction || SAVE_ACTION;
     this.app = {
       name: opts.name || "Studio",
       subtitle: opts.subtitle || "",
@@ -46,11 +61,22 @@ export class Studio {
       version: opts.version || "",
       badges: [],
     };
+    // 顶栏的全局保存：设置拆到好几页以后，「保存」不能只长在某一页上。
+    // 每页再各自带一颗「保存本页设置」（form({save:true}) 生成）。
+    if (opts.globalSave) {
+      this.app.save = {
+        id: this.saveAction, label: opts.saveLabel || "保存全部设置", icon: "bi-check2",
+      };
+    }
     this.view = new View(this.app);
+    // 导航：左侧那一列入口。每项 {id,label,icon,group,disabled}；面板用 page= 挂到某一页。
+    this.pages = (opts.pages || []).map((p) => ({ ...p }));
+    this.view.pages = this.pages;
     this.actions = new Map();
     this.jobsSpec = new Map();
     this.finishHooks = [];
     this.envHooks = [];
+    this.saveHooks = [];
     this.resultsPanels = [];
     this.envVars = {};
     this.url = "";
@@ -67,6 +93,10 @@ export class Studio {
     this.webRoot = Studio.findWeb(opts.webRoot);
 
     this.action("open_path", (params) => this.actOpenPath(params));
+    this.action("browse_path", (params) => this.actBrowsePath(params));
+    this.action("make_dir", (params) => this.actMakeDir(params));
+    this.action("remove_dir", (params) => this.actRemoveDir(params));
+    this.action(SAVE_ACTION, (params) => this.actSaveSettings(params));
   }
 
   // ---------------------------------------------------------------- 基础设施
@@ -104,6 +134,11 @@ export class Studio {
 
   envHook(fn) { this.envHooks.push(fn); return fn; }
 
+  // 保存设置之后的回调：fn(changed: string[], scope: string)
+  // 设置存下去之后宿主常有几件事要做：刷新折叠行的摘要、把新输出目录加进
+  // 允许访问的路径。返回值可以带 {toast} 把提示语换成宿主自己的说法。
+  onSave(fn) { this.saveHooks.push(fn); return fn; }
+
   setEnv(values) {
     Object.assign(this.envVars, values);
     this.applyEnv();
@@ -137,7 +172,20 @@ export class Studio {
   }
 
   form(id, opts = {}) {
-    const p = new FormPanel(this, id, opts);
+    const o = { ...opts };
+    const buttons = [...(o.buttons || [])];
+    if (o.save) {
+      // 每页一颗「保存设置」：只存这一块表单的字段
+      const label = typeof o.save === "string" ? o.save : "保存设置";
+      buttons.unshift(saveButton("page", label, this.saveAction));
+    }
+    o.buttons = buttons;
+    const p = new FormPanel(this, id, o);
+    if (o.save) {
+      // 标成「设置表」：前端据此决定它算不算未保存、要不要进全局保存。
+      // 临时表单（补录模型那种）不标，免得顶栏的保存按钮被无关改动点亮。
+      p.data.settings = true;
+    }
     this.view.addPanel(p);
     return p;
   }
@@ -173,6 +221,14 @@ export class Studio {
     return p;
   }
 
+  // 作业控制条：开始 / 停止 / 强制停止（同 Python 侧）
+  jobbar(start = null, opts = {}) {
+    const spec = { page: opts.page || "", hint: opts.hint || "", start: { ...(start || {}) } };
+    this.view.jobbar = spec;
+    this.view.bump();
+    return spec;
+  }
+
   // ---------------------------------------------------------------- 协议
   state(sinceV = -1, sinceLog = 0) {
     const v = this.view;
@@ -204,7 +260,11 @@ export class Studio {
     }
 
     const fn = this.actions.get(id);
-    if (!fn) return { error: `未注册的动作：${id}` };
+    if (!fn) {
+      // 兜底：id 实际是个作业（面板 actions 没写 kind:"job"，或旧宿主没迁移）。
+      if (this.jobsSpec.has(id)) return this.runRequest({ kind: "job", id, params });
+      return { error: `未注册的动作：${id}` };
+    }
     try {
       const res = await fn(params);
       if (res == null) return { ok: true };
@@ -216,12 +276,103 @@ export class Studio {
     }
   }
 
+  actSaveSettings(params = {}) {
+    // 存多大范围由前端决定（它决定发多少字段过来）：每页那颗只发本页表单的
+    // 字段，顶栏那颗把所有表单的字段一起发来。只写属于设置的项。
+    const p = { ...params };
+    const scope = String(p.scope || "page");
+    delete p.scope;
+    const changed = this.settings.absorb(p);
+    // 存完把面板里的声明值对齐到刚落盘的值（详见 Python 侧同名方法的说明）
+    this.syncSettingFields(p);
+    let extra = {};
+    for (const fn of this.saveHooks) {
+      try {
+        const res = fn(changed, scope);
+        if (res && typeof res === "object") extra = { ...extra, ...res };
+      } catch (err) {
+        this.log("app", `保存后的回调失败：${err.message}`);
+      }
+    }
+    if (extra.toast) return { toast: extra.toast };
+    if (!changed.length) return { toast: { text: "没有需要保存的改动", tone: "" } };
+    const word = scope === "all" ? "全部设置" : "本页设置";
+    const shown = changed.slice(0, 3).join("、") + (changed.length > 3 ? "…" : "");
+    return { toast: { text: `已保存${word} ${changed.length} 项：${shown}`, tone: "ok" } };
+  }
+
+  // 把刚存下的值写回各表单面板的字段声明。
+  // 只改这次存过的那几个键——别的字段用户可能正在改、还没存，
+  // 把它按旧值盖回去等于替用户做决定。
+  syncSettingFields(params = {}) {
+    const keys = Object.keys(params).filter((k) => k in this.settings.defaults);
+    if (!keys.length) return;
+    for (const panel of this.view.panels.values()) {
+      if (panel.type !== "form") continue;
+      let touched = false;
+      for (const f of panel.data.fields || []) {
+        if (keys.includes(f.key)) {
+          f.value = this.settings.get(f.key);
+          touched = true;
+        }
+        // 镜像字段：开关是另一个键（<key>_on），存的是开关那个键的值。
+        // 开关状态也要跟着更新，否则面板上那个开关停在旧位置。
+        if (f.switch_key && keys.includes(f.switch_key)) {
+          f.enabled = !!this.settings.get(f.switch_key);
+          touched = true;
+        }
+      }
+      if (touched) panel.bump();
+    }
+  }
+
   actOpenPath(params) {
     try {
       openPath(params?.path || this.paths.root);
       return { toast: { text: "已在文件管理器中打开", tone: "ok" } };
     } catch (err) {
       return { error: `打不开：${err.message}` };
+    }
+  }
+
+  actBrowsePath(params) {
+    try {
+      return {
+        browse: browse(params?.path || this.paths.root, {
+          foldersOnly: params?.folders_only !== false,
+          protect: [this.paths.root],
+        }),
+      };
+    } catch (err) {
+      return { error: `读不到这个目录：${err.message}` };
+    }
+  }
+
+  actMakeDir(params) {
+    try {
+      const made = makeDir(params?.parent || this.paths.root, params?.name || "");
+      this.log("app", `新建目录 ${made}`);
+      return { path: made, toast: { text: "已新建目录", tone: "ok" } };
+    } catch (err) {
+      return { error: err.message };
+    }
+  }
+
+  actRemoveDir(params) {
+    try {
+      const dryRun = !!params?.dry_run;
+      const res = removeDir(params?.path || "", {
+        recursive: !!params?.recursive,
+        dryRun,
+        protect: [this.paths.root],
+      });
+      if (res.error) return res;
+      if (dryRun) return res;
+      this.log("app", `删除目录 ${res.removed}（${res.items} 项）`);
+      res.toast = { text: "目录已删除", tone: "ok" };
+      return res;
+    } catch (err) {
+      return { error: err.message };
     }
   }
 

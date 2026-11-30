@@ -61,6 +61,131 @@ export function openPath(target) {
   return dir;
 }
 
+// ---------------------------------------------------------------- 目录的读写
+
+function isUnder(child, parent) {
+  const c = path.resolve(String(child));
+  const p = path.resolve(String(parent));
+  if (c === p) return true;
+  const rel = path.relative(p, c);
+  return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function protectedRoots() {
+  const out = [];
+  const home = process.env.HOME || process.env.USERPROFILE || "";
+  if (home) {
+    out.push(home);
+    out.push(path.dirname(home));
+  }
+  out.push(process.execPath);
+  if (process.platform === "win32") {
+    for (const k of ["ProgramFiles", "ProgramFiles(x86)", "ProgramData", "SystemRoot", "windir"]) {
+      if (process.env[k]) out.push(process.env[k]);
+    }
+  } else {
+    for (const x of ["/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot",
+      "/dev", "/proc", "/sys", "/var", "/opt", "/root",
+      "/Users", "/Applications", "/System", "/Library", "/Volumes"]) out.push(x);
+  }
+  return out;
+}
+
+export function removable(target, { protect = [] } = {}) {
+  let p;
+  try { p = fs.realpathSync(path.resolve(String(target || ""))); }
+  catch { return [false, "目录不存在"]; }
+  let stat;
+  try { stat = fs.lstatSync(p); } catch { return [false, "目录不存在"]; }
+  if (stat.isSymbolicLink()) return [false, "这是软链接，不动它"];
+  if (!stat.isDirectory()) return [false, "这不是目录"];
+  if (path.parse(p).root === p) return [false, "这是磁盘根目录，不能删"];
+  for (const q of protectedRoots()) {
+    if (isUnder(q, p)) return [false, `里面放着系统或用户目录（${q}），不能删`];
+  }
+  for (const q of [process.cwd(), ...protect]) {
+    if (q && isUnder(path.resolve(String(q)), p)) return [false, `删了会连带干掉 ${q}`];
+  }
+  return [true, ""];
+}
+
+export function browse(target, { foldersOnly = true, protect = [] } = {}) {
+  let p = path.resolve(String(target || "").replace(/^~/, process.env.HOME || process.env.USERPROFILE || ""));
+  let stat = null;
+  try { stat = fs.statSync(p); } catch { stat = null; }
+  if (stat && stat.isFile()) p = path.dirname(p);
+  if (!stat || !stat.isDirectory()) p = process.cwd();
+  const entries = [];
+  try {
+    for (const ent of fs.readdirSync(p, { withFileTypes: true })) {
+      if (ent.name.startsWith(".")) continue;
+      const isDir = ent.isDirectory();
+      if (!isDir && foldersOnly) continue;
+      entries.push({ name: ent.name, path: path.resolve(path.join(p, ent.name)), dir: isDir });
+    }
+  } catch { /* 读不到就空着 */ }
+  entries.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : (a.dir ? -1 : 1)));
+  const parent = path.dirname(p);
+  const [can, reason] = removable(p, { protect });
+  return {
+    path: p,
+    parent: parent === p ? "" : parent,
+    entries,
+    can_remove: can,
+    reason,
+  };
+}
+
+export function makeDir(parent, name) {
+  const raw = String(name || "").trim();
+  if (!raw) throw new Error("名字不能为空");
+  if (raw === "." || raw === "..") throw new Error("名字不能是 . 或 ..");
+  if (raw.includes("/") || raw.includes("\\")) throw new Error("名字里不能带路径分隔符");
+  if ([...raw].some((c) => c.charCodeAt(0) < 32)) throw new Error("名字里不能有控制字符");
+  if (process.platform === "win32") {
+    const stem = raw.split(".")[0].toUpperCase();
+    if (["CON", "PRN", "AUX", "NUL"].includes(stem) || /^(COM|LPT)[0-9]$/.test(stem)) {
+      throw new Error(`「${raw}」是 Windows 保留名，换一个`);
+    }
+  }
+  const target = path.join(path.resolve(String(parent || "")), raw);
+  if (fs.existsSync(target)) throw new Error(`已经有同名的了：${raw}`);
+  fs.mkdirSync(target);
+  return path.resolve(target);
+}
+
+export function removeDir(target, { recursive = false, dryRun = false, protect = [] } = {}) {
+  const [ok, why] = removable(target, { protect });
+  if (!ok) return { error: why };
+  const p = path.resolve(String(target || ""));
+  let entries = [];
+  try { entries = fs.readdirSync(p); } catch (err) {
+    return { error: `读不了这个目录：${err.message}` };
+  }
+  if (dryRun) {
+    return {
+      items: entries.length,
+      can_remove: true,
+      message: entries.length
+        ? `这个目录里有 ${entries.length} 项，删掉就没了。`
+        : "这个目录是空的。",
+    };
+  }
+  if (entries.length && !recursive) {
+    return {
+      needs_confirm: true,
+      items: entries.length,
+      message: `这个目录里有 ${entries.length} 项，删掉就没了。`,
+    };
+  }
+  try {
+    fs.rmSync(p, { recursive: true, force: false });
+  } catch (err) {
+    return { error: `删不掉：${err.message}` };
+  }
+  return { removed: p, items: entries.length };
+}
+
 const MIME = {
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",

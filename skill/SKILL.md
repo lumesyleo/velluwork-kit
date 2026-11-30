@@ -2,7 +2,7 @@
 name: velluwork-kit
 description: 给没有界面的本地工具（Python / Node.js 命令行项目）加一个本地网页工作台。当用户想把 `python xxx.py` / `node xxx.js` / `ffmpeg ...` 变成「点几下就能用」、要给脚本加进度条与取消按钮、要做带环境自检和镜像切换的设置页、或者要把一个带 NiceGUI/Gradio 界面的项目换成零依赖方案时使用。关键词：加界面、套界面、包一层命令行、本地 GUI、工作台、Velluwork、velluwork、NiceGUI 迁移。
 metadata:
-  version: "0.6.0"
+  version: "0.6.1"
   date: "2026-11-29"
 ---
 
@@ -187,7 +187,11 @@ con.set_command("ffmpeg -i a.wav -c:a aac b.m4a")   # 表单变了就更新这�
 | 总数/成功/失败/用时这类读数 | `emit("progress", {..., "stats": [{label, value, tone}]})`，别另开面板 |
 | 起一个一直跑着的服务（模型、dev server） | `st.proc.spawn(cmd, sink=st.view.log_line)`，**不要**用任务 |
 | 调本机模型接口，要能取消 | `net.post_json(url, payload, cancel=cancel, retries=n)` |
+| 按 OpenAI / Anthropic / Gemini 格式调模型 | `llm.chat()` / `llm.models()`，payload 和鉴权头按格式生成 |
+| 模型列表要探测 + 手填、选择、试跑 | `models.Catalog` + `list` 面板的 `actions` 多按钮；`models.probe()` 试跑 |
+| 模型要调顺序、存多套方案 | `Catalog.move()/sort()` + `save_scheme()/load_scheme()`；方案名不能重复 |
 | 宿主改表单里的值（套用预设/恢复默认） | `panel.set_values(**kw)`，前端才会回填 |
+| 让用户挑本机目录/文件 | 字段写 `"pick": "folder"` / `"file"`，前端自带弹层逐级浏览，走框架内置 `browse_path` |
 | 产物写到项目外，结果要能下载 | `st.paths.allow(output_dir)` |
 | 从旧版 `config.json` 接手 | `st.settings.seed_from("config.json")` |
 | 左栏比一屏还长，要滚三屏 | `panel.collapsible(collapsed=True, summary="…")` 收掉低频面板 |

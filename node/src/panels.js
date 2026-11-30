@@ -9,6 +9,8 @@ export class Panel {
     this.note = opts.note || "";
     this.hint = opts.hint || "";
     this.visible = opts.visible !== false;
+    // 所属导航项：空 = 第一页；"*" = 横跨所有页（横幅）
+    this.page = opts.page || "";
     this.data = {};
     // 字段值推送计数器（同 Python 侧）：value 不进指纹，宿主改值要显式声明一次
     this.apply = 0;
@@ -39,6 +41,7 @@ export class Panel {
     if (this.title) d.title = this.title;
     if (this.note) d.note = this.note;
     if (this.hint) d.hint = this.hint;
+    if (this.page) d.page = this.page;
     const out = { ...d, ...this.data };
     if (this.apply) out.apply = this.apply;
     if (this.collapse) {

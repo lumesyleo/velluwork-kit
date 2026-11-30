@@ -72,6 +72,7 @@ export class Checks {
     this.panel = new ChecksPanel(studio, opts.pid || "checks", {
       title: opts.title || "环境自检",
       col: opts.col || "left",
+      page: opts.page || "",
       actions: [{ id: "checks:refresh", label: "重新检测", icon: "bi-arrow-clockwise", style: "ghost" }],
     });
     studio.view.addPanel(this.panel);

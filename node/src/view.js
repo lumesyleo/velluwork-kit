@@ -11,6 +11,10 @@ export class View {
     this.logSeq = 0;
     this.toasts = [];
     this.logCap = 1500;
+    // 导航（与 Python 侧同名字段）：每项 {id,label,icon,group,disabled}
+    this.pages = [];
+    // 作业控制条：{page,start:{id,label,icon,from},hint}
+    this.jobbar = {};
   }
 
   bump() { this.rev += 1; }
@@ -74,6 +78,6 @@ export class View {
       const built = p.build();
       if (built) panels.push(built);
     }
-    return { app: this.app, panels, job: this.job };
+    return { app: this.app, panels, job: this.job, pages: this.pages, jobbar: this.jobbar };
   }
 }

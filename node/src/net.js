@@ -51,6 +51,7 @@ function controllerFor({ signal, cancel, timeout }) {
 
 export async function postJson({
   url, payload, timeout = 60000, retries = 3, signal = null, cancel = null, onRetry = null,
+  headers = null,
 }) {
   const body = JSON.stringify(payload ?? {});
   const attempts = Math.max(1, Number(retries) || 1);
@@ -62,7 +63,7 @@ export async function postJson({
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
+        headers: { "content-type": "application/json", accept: "application/json", ...(headers || {}) },
         body,
         signal: ctl.signal,
       });
@@ -105,9 +106,9 @@ export function baseUrl(url) {
   return clean;
 }
 
-export async function getJson(url, timeout = 5000) {
+export async function getJson(url, timeout = 5000, headers = null) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeout), headers: headers || {} });
     return await res.json();
   } catch {
     return null;
@@ -115,9 +116,9 @@ export async function getJson(url, timeout = 5000) {
 }
 
 /* 探活：4xx 也算「通」——服务在跑，只是路径不对。 */
-export async function probe(url, timeout = 3000) {
+export async function probe(url, timeout = 3000, headers = null) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeout), headers: headers || {} });
     return { ok: true, detail: `HTTP ${res.status}` };
   } catch (err) {
     return { ok: false, detail: `${err?.name || "Error"}：${err?.message || err}` };
