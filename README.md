@@ -2,7 +2,7 @@
 
 **给「已经能跑、但只能敲命令」的本地小程序套一个工作台。**
 
-一句话说清它想解决什么：你手里有个 `python xxx.py --in a --level 3`，
+一句话说清它想解决什么：例如，你手里有个 `python xxx.py --in a --level 3`，
 或者 `ffmpeg -i ...`、`llama-server -m ...`。它有本事，但每次都得翻记事本找那行命令、
 改路径、盯输出、算跑完没有。它缺的不是算法，是一个**能点、能看进度、出错看得见原因**的入口。
 
@@ -19,7 +19,7 @@
 | 自带什么 | 组件（图表、聊天、上传） | 组件（表格、图表、路由） | 自检、装依赖、换源、下载、更新、子进程、任务中心 |
 | 依赖 | 重（含前端栈、科学计算栈） | 中（fastapi、uvicorn、socketio…40+ 个包） | 零（标准库 / `node:http`） |
 | 长任务 | 要自己绕 | 绑在页面会话上，刷新即断 | 天生支持：任务在服务端，页面只是观众 |
-| 换语言 | 重写 | 不可能 | 照 JSON 协议再实现一个宿主，前端一行不改 |
+| 换语言 | 重写 | 重写 | 照 JSON 协议再实现一个宿主，前端一行不改 |
 
 判断标准很简单：
 
@@ -33,7 +33,7 @@
 ## 它只是外壳
 
 **它不改变你的程序，只给它套一层入口**——
-程序还是那个 `python transcribe.py --in a.mp3`，`main()` 一行没动，只是多了 UI。
+例如 `python transcribe.py --in a.mp3`，程序 `main()` 几乎不需要改动，只是多了 UI。
 
 该项目也不是语法糖。这个是运行时另起一个进程、一个端口，
 而且改的是**入口形态**：原来 `main()` 线性执行到底，现在变成「请求进来 → 回调被调用」。
@@ -66,7 +66,7 @@ python templates/peel_test.py app.py     # 列出哪些函数能剥壳，哪些�
 
 ## 拆成了哪些件
 
-把「一个本地小工具总要做的那几件事」拆成可选的组件，用哪件 import 哪件：
+把「一个本地小工具总要做的那几件事」拆成可选的组件，下面是常用的和已实现的几项：
 
 | 组件 | 干什么 | Python | Node |
 | --- | --- | --- | --- |
@@ -131,20 +131,16 @@ def _after_save(changed: list[str], scope: str):
 
 ### 模型没在显存里
 
-llama.cpp 的 router 模式（`--models-preset`）里，「有哪些模型」和「此刻哪个在显存里」
+对于在本机运行 llama.cpp 等程序时，其 router 模式（如 `--models-preset`）里，「有哪些模型」和「此刻哪个在显存里」
 是两件事。模型没加载时，服务会把请求直接拒掉：
 
 ```json
 {"error":{"code":400,"message":"model is not loaded"}}
 ```
 
-这个错长得像「参数填错了」，其实只是「等一下就好」。所以 `llm.chat()` 会自己把模型
-加载上再重试一次（服务根上有 `POST /models/load`），业务代码一行不用改。别的服务没
-这个端点，原样放过。
+这个错长得像「参数填错了」，其实只是「等一下就好」。所以 `llm.chat()` 会自己把模型加载上再重试一次（服务根上有 `POST /models/load`），业务代码一行不用改。别的服务没这个端点，原样放过。
 
-配套的三件事：`llm.model_status()` 查某个模型当前是已加载还是没加载（界面拿它显示
-状态）；`llm.ensure_loaded()` 手动加载并等到就绪；接口地址写到 `/v1` 就够，
-`llm.chat_endpoint()` 会补上 `/chat/completions`。
+配套的三件事：`llm.model_status()` 查某个模型当前是已加载还是没加载（界面拿它显示状态）；`llm.ensure_loaded()` 手动加载并等到就绪；接口地址写到 `/v1` 就够，`llm.chat_endpoint()` 会补上具体兼容接口的路径。
 
 ---
 
@@ -190,8 +186,8 @@ python app.py --port 8091 --no-browser
 
 ### 已经支持命令调用？
 
-上面那个例子是「从零写业务」。如果你只是想把一条现成的命令包起来，
-`cli` 把拼命令、转义、进度、退出码、取消都收走了：
+上面那个例子是「从零写业务」。如果你只是想把一条现成的命令包起来，只需要
+`cli` 即可把拼命令、转义、进度、退出码、取消都囊括进来：
 
 ```python
 from velluwork import cli
@@ -226,8 +222,8 @@ def go(emit, cancel, params):
 
 ### 想让人看见命令本身？加一个终端
 
-表单适合「用户不该关心参数长什么样」的场景。但也有另一类：用户需要**看见那条命令**，
-改一改再跑，或者顺手敲个 `pip list` 查环境。这时候要的不是表单，是终端。
+表单适合「用户不该关心参数长什么样」的场景。但如果用户需要**看见命令**，
+改一改再跑，或者顺手敲个 `pip list` 查环境，这时候可以用终端：
 
 ```python
 con = st.console(prompt="proj>", cwd=ROOT)   # 一个应用一个终端
@@ -320,8 +316,8 @@ velluwork-kit/
 ├── web/                       前端（宿主无关，改这里等于给所有项目换皮）
 │   ├── index.html  studio.css  studio.js
 │   └── vendor/bootstrap-icons/    图标本地化，离线可用，不用 emoji
-├── python/velluwork/         Python 宿主 SDK（标准库）
-├── node/src/                  Node 宿主 SDK（node:http / node:fs）
+├── python/velluwork/          适用于 Python 宿主的 SDK（标准库）
+├── node/src/                  适用于 Node 宿主的 SDK（node:http / node:fs）
 ├── examples/
 │   ├── python-hash/app.py     示例：目录 SHA-256 清单
 │   └── node-hash/app.js       同一工具的 Node 版
@@ -339,7 +335,7 @@ velluwork-kit/
 │       ├── README.md          接入流程 + 四个硬约束 + 验收清单
 │       ├── 组件清单.md        每个 API 的签名与最小片段
 │       └── 配方.md            二十三个常见需求的成品代码
-└── skill/SKILL.md             Skill 定义：clone 仓库后复制整个目录到 ~/.workbuddy/skills/velluwork-kit/ 即生效
+└── skill/SKILL.md             Skill 定义：clone 仓库后复制整个目录到 ~/【Agent】/skills/velluwork-kit/ 即生效
 ```
 
 ---
@@ -431,15 +427,11 @@ fields=[..., *st.mirrors.fields(["hf", "pypi"], {"hf": "hf_endpoint"})]
 | 老配置升级后镜像失效 | 开关没存过时按「地址是否等于官方」推断，非官方即视为启用 |
 | GitHub 反代对 `git clone` 无效 | 多数代理只转 raw / release，不转 git 协议。测速会分开报「可代理 git」和「通但只转文件」 |
 
-**不做自动回退**，这是刻意的。回退是静默的：开了镜像却悄悄走官方，日志里看不出来，
-排查只能靠猜；下载到 80% 再回退，整个文件重下，白花流量；torch 从 CUDA 源回退到官方，
-会装成 CPU 版，静默降级。要「换一个快的」有「自动选最快」，那是显式的、留痕的。
+**不做自动回退**，这是刻意的。回退是静默的，日志里看不出来，排查只能靠猜；下载到 80% 再回退，整个文件重下，白花流量；torch 从 CUDA 源回退到官方，会装成 CPU 版，静默降级。要「换一个快的」有「自动选最快」，那是显式的、留痕的。
 
-地址填坏（比如 `ftp://xxx`）会自动退回官方并在日志里写一行 warning。这是**兜底**不是回退策略：
-坏地址留在环境里会让所有子进程一起坏，退回官方至少还能跑。
+地址填坏（比如 `ftp://xxx`）会自动退回官方并在日志里写一行 warning。这是**兜底**不是回退策略：坏地址留在环境里会让所有子进程一起坏，退回官方至少还能跑。
 
-镜像地址实际上有两种形态，填错就是「配了不生效」的最常见原因。所以通道自带 `mode`，
-`map()` 按形态变换，不用宿主自己判断：
+镜像地址实际上有两种形态，填错就是「配了不生效」的最常见原因。所以通道自带 `mode`，`map()` 按形态变换，不用宿主自己判断：
 
 | 形态 | 长什么样 | 谁用 | 怎么映射 |
 | --- | --- | --- | --- |
@@ -467,11 +459,9 @@ GitHub 还有一个给 git 用的方法：
 args = st.mirrors.git_args()   # ['-c', 'url.https://gh-proxy.org/.insteadOf=https://github.com/']
 ```
 
-只作用于**这一次** git 调用，不动用户的全局配置。注意多数反代只转 raw / release，
-不转 git 协议，测速会分别报「可代理 git」和「通但只转文件」。
+只作用于**这一次** git 调用，不动用户的全局配置。注意多数反代只转 raw / release，不转 git 协议，测速会分别报「可代理 git」和「通但只转文件」。
 
-`Mirrors(store=...)` 可以换存储：宿主有自己的配置文件时，传一个带
-`get / set / ensure / save / data` 的薄适配器，镜像地址和开关就跟其他业务设置睡在同一个文件里，
+`Mirrors(store=...)` 可以换存储：宿主有自己的配置文件时，传一个带 `get / set / ensure / save / data` 的薄适配器，镜像地址和开关就跟其他业务设置睡在同一个文件里，
 业务代码读自己的 dict 就行。
 
 ---
@@ -508,7 +498,7 @@ args = st.mirrors.git_args()   # ['-c', 'url.https://gh-proxy.org/.insteadOf=htt
 
 ## 引用与致谢
 
-这个项目站在别人的肩上，列一下来源：
+本项目引用或参考了这些项目，在此表示感谢：
 
 - [Bootstrap Icons](https://icons.getbootstrap.com/) — 界面图标用的是它，本地打包了一份，离线也能显示。
 - [NiceGUI](https://nicegui.io/) — 设计时的对照对象，技术取舍写在 `docs/设计说明.md`。
